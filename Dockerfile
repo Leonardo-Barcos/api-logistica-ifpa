@@ -10,10 +10,11 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Copiar só o requirements.txt primeiro faz o Docker reaproveitar esta camada
 # enquanto as dependências não mudarem, mesmo que o código mude.
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install -r requirements.txt \
+    && pip uninstall -y pip setuptools
 
 
-# ---- Estágio 2: imagem final, sem pip cache nem arquivos de build ----
+# ---- Estágio 2: imagem final, sem pip, cache ou arquivos de build ----
 FROM python:3.11-alpine
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

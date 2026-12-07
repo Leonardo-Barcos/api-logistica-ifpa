@@ -1,9 +1,9 @@
-"""DTOs de entrada e saída.
+"""DTOs da LogiCloud API (ficha do Domínio 1: Logística & Frotas).
 
-Os DTOs de entrada usam extra="forbid": um campo que não faz parte do
-contrato (por exemplo "cliente_id" ou "status") gera 422 em vez de ser
-aceito em silêncio. Assim o cliente não consegue atribuir a si mesmo um
-dono ou um status diferente do permitido (mass assignment).
+Os DTOs de entrada usam extra="forbid": um campo fora do contrato (por
+exemplo "cliente_id" ou "status") é recusado com 400 em vez de ser aceito em
+silêncio. Assim o cliente não consegue se declarar dono de outra encomenda
+nem pular etapas do fluxo (mass assignment).
 """
 from datetime import datetime
 from enum import Enum
@@ -11,93 +11,63 @@ from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field
 
 
-REGIOES = {
-    "NORTE": ("AC", "AM", "AP", "PA", "RO", "RR", "TO"),
-    "NORDESTE": ("AL", "BA", "CE", "MA", "PB", "PE", "PI", "RN", "SE"),
-    "CENTRO-OESTE": ("DF", "GO", "MS", "MT"),
-    "SUDESTE": ("ES", "MG", "RJ", "SP"),
-    "SUL": ("PR", "RS", "SC"),
-}
-
-UF = Enum("UF", {uf: uf for ufs in REGIOES.values() for uf in sorted(ufs)}, type=str)
-
-
 class Modalidade(str, Enum):
-    PADRAO = "PADRAO"
-    EXPRESSA = "EXPRESSA"
+    CONVENCIONAL = "CONVENCIONAL"
+    EXPRESSO = "EXPRESSO"
 
 
-class StatusRemessa(str, Enum):
-    CRIADA = "CRIADA"
-    COLETADA = "COLETADA"
+class StatusEncomenda(str, Enum):
+    REGISTRADO = "REGISTRADO"
     EM_TRANSITO = "EM_TRANSITO"
     SAIU_PARA_ENTREGA = "SAIU_PARA_ENTREGA"
     ENTREGUE = "ENTREGUE"
-    CANCELADA = "CANCELADA"
+    CANCELADO = "CANCELADO"
 
 
 class _Entrada(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class Endereco(_Entrada):
-    cidade: str = Field(min_length=2, max_length=80, examples=["Ananindeua"])
-    uf: UF = Field(examples=["PA"])
+class CriarEncomendaDTO(_Entrada):
+    destinatario_nome: str = Field(min_length=3, max_length=120, examples=["Maria Souza"])
+    cep_destino: str = Field(pattern=r"^\d{5}-\d{3}$", examples=["67030-000"])
+    peso_kg: float = Field(gt=0, le=1000, examples=[2.5])
+    modalidade: Modalidade = Field(examples=["CONVENCIONAL"])
 
 
-class CotacaoFreteIn(_Entrada):
-    origem: Endereco
-    destino: Endereco
-    peso_kg: float = Field(gt=0, le=1000, examples=[12.5])
-    valor_declarado: float = Field(ge=0, le=1_000_000, examples=[850.0])
-    modalidade: Modalidade = Modalidade.PADRAO
+class AtualizarStatusDTO(_Entrada):
+    novo_status: StatusEncomenda = Field(examples=["EM_TRANSITO"])
+    localizacao_atual: str = Field(
+        min_length=2, max_length=120, examples=["Centro de Distribuição Ananindeua"]
+    )
 
 
-class RemessaIn(CotacaoFreteIn):
-    destinatario: str = Field(min_length=3, max_length=120, examples=["Maria Souza"])
-    volumes: int = Field(default=1, ge=1, le=100)
-    descricao: str | None = Field(default=None, max_length=200, examples=["Peças de reposição"])
+class MovimentacaoDTO(BaseModel):
+    status: StatusEncomenda
+    localizacao: str
+    data_hora: datetime
 
 
-class EventoIn(_Entrada):
-    status: StatusRemessa = Field(examples=["COLETADA"])
-    local: str = Field(min_length=2, max_length=120, examples=["CD Ananindeua - PA"])
-    observacao: str | None = Field(default=None, max_length=200)
-
-
-class CotacaoFreteOut(BaseModel):
-    faixa: str
-    valor_frete: float
-    valor_seguro: float
-    valor_total: float
-    prazo_dias_uteis: int
-
-
-class EventoOut(BaseModel):
-    status: StatusRemessa
-    local: str
-    observacao: str | None
-    registrado_em: datetime
-
-
-class RemessaOut(BaseModel):
-    codigo: str
-    destinatario: str
-    descricao: str | None
-    origem: Endereco
-    destino: Endereco
+class EncomendaDTO(BaseModel):
+    id_encomenda: str = Field(examples=["3f2c9a1e-7b5d-4c1a-9e8f-2a6b4d0c1e77"])
+    codigo_rastreio: str = Field(examples=["LOG-889123"])
+    destinatario_nome: str
+    cep_destino: str
     peso_kg: float
-    volumes: int
-    valor_declarado: float
     modalidade: Modalidade
-    status: StatusRemessa
-    frete: CotacaoFreteOut
-    criada_em: datetime
-    atualizada_em: datetime
-    eventos: list[EventoOut] = []
+    valor_frete: float
+    status: StatusEncomenda
+    data_criacao: datetime
+    historico: list[MovimentacaoDTO] = []
 
 
-class ErroOut(BaseModel):
-    status: int
-    erro: str
-    detalhe: str | list
+class CancelamentoDTO(BaseModel):
+    mensagem: str = Field(examples=["Encomenda cancelada com sucesso."])
+    id_encomenda: str
+    status: StatusEncomenda = Field(examples=["CANCELADO"])
+
+
+class ErroPadronizadoDTO(BaseModel):
+    codigo_erro: str = Field(examples=["RECURSO_NAO_ENCONTRADO"])
+    mensagem: str = Field(examples=["Descrição clara do erro ocorrido."])
+    timestamp: datetime = Field(examples=["2026-11-05T14:30:00Z"])

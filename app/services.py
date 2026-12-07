@@ -1,70 +1,45 @@
-"""Regras de negócio: cálculo de frete e ciclo de vida da remessa."""
+"""Regras de negócio da LogiCloud: cálculo de frete e máquina de estados."""
 from decimal import ROUND_HALF_UP, Decimal
-from math import ceil
 
-from .schemas import REGIOES, CotacaoFreteIn, CotacaoFreteOut, Modalidade, StatusRemessa
+from .erros import ErroAPI
+from .schemas import Modalidade, StatusEncomenda
 
-REGIAO_DA_UF = {uf: regiao for regiao, ufs in REGIOES.items() for uf in ufs}
-
-# faixa: (tarifa base, valor por kg, prazo em dias úteis na modalidade padrão)
+# modalidade: (tarifa base, valor por kg), conforme a ficha do domínio
 TABELA_FRETE = {
-    "LOCAL": (Decimal("18.00"), Decimal("1.20"), 2),
-    "REGIONAL": (Decimal("28.00"), Decimal("1.90"), 4),
-    "NACIONAL": (Decimal("45.00"), Decimal("3.10"), 7),
+    Modalidade.CONVENCIONAL: (Decimal("15.00"), Decimal("5.00")),
+    Modalidade.EXPRESSO: (Decimal("25.00"), Decimal("10.00")),
 }
-FATOR_EXPRESSA = Decimal("1.60")
-ALIQUOTA_SEGURO = Decimal("0.005")  # 0,5% do valor declarado (ad valorem)
-CENTAVO = Decimal("0.01")
 
-TRANSICOES_VALIDAS = {
-    StatusRemessa.CRIADA: {StatusRemessa.COLETADA, StatusRemessa.CANCELADA},
-    StatusRemessa.COLETADA: {StatusRemessa.EM_TRANSITO},
-    StatusRemessa.EM_TRANSITO: {StatusRemessa.SAIU_PARA_ENTREGA},
-    StatusRemessa.SAIU_PARA_ENTREGA: {StatusRemessa.ENTREGUE, StatusRemessa.EM_TRANSITO},
-    StatusRemessa.ENTREGUE: set(),
-    StatusRemessa.CANCELADA: set(),
+STATUS_FINAIS = {StatusEncomenda.ENTREGUE, StatusEncomenda.CANCELADO}
+
+# REGISTRADO -> EM_TRANSITO -> SAIU_PARA_ENTREGA -> ENTREGUE (ou CANCELADO)
+PROXIMO_STATUS = {
+    StatusEncomenda.REGISTRADO: StatusEncomenda.EM_TRANSITO,
+    StatusEncomenda.EM_TRANSITO: StatusEncomenda.SAIU_PARA_ENTREGA,
+    StatusEncomenda.SAIU_PARA_ENTREGA: StatusEncomenda.ENTREGUE,
 }
 
 
-class TransicaoInvalida(Exception):
-    pass
+def calcular_frete(peso_kg: float, modalidade: Modalidade) -> float:
+    base, por_kg = TABELA_FRETE[modalidade]
+    valor = base + por_kg * Decimal(str(peso_kg))
+    return float(valor.quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
-def _faixa(uf_origem: str, uf_destino: str) -> str:
-    if uf_origem == uf_destino:
-        return "LOCAL"
-    if REGIAO_DA_UF[uf_origem] == REGIAO_DA_UF[uf_destino]:
-        return "REGIONAL"
-    return "NACIONAL"
-
-
-def cotar_frete(dados: CotacaoFreteIn) -> CotacaoFreteOut:
-    faixa = _faixa(dados.origem.uf.value, dados.destino.uf.value)
-    base, por_kg, prazo = TABELA_FRETE[faixa]
-
-    # Fração de quilo é cobrada como quilo cheio, como fazem as transportadoras.
-    frete = base + por_kg * Decimal(ceil(dados.peso_kg))
-    if dados.modalidade is Modalidade.EXPRESSA:
-        frete *= FATOR_EXPRESSA
-        prazo = ceil(prazo / 2)
-
-    frete = frete.quantize(CENTAVO, ROUND_HALF_UP)
-    seguro = (Decimal(str(dados.valor_declarado)) * ALIQUOTA_SEGURO).quantize(
-        CENTAVO, ROUND_HALF_UP
-    )
-    return CotacaoFreteOut(
-        faixa=faixa,
-        valor_frete=float(frete),
-        valor_seguro=float(seguro),
-        valor_total=float(frete + seguro),
-        prazo_dias_uteis=prazo,
-    )
-
-
-def validar_transicao(atual: StatusRemessa, novo: StatusRemessa) -> None:
-    if novo not in TRANSICOES_VALIDAS[atual]:
-        permitidos = ", ".join(sorted(s.value for s in TRANSICOES_VALIDAS[atual])) or "nenhum"
-        raise TransicaoInvalida(
+def validar_transicao(atual: StatusEncomenda, novo: StatusEncomenda) -> None:
+    """Aceita o próximo status do fluxo, o cancelamento, ou o mesmo status
+    (atualização só de localização, por exemplo entre dois centros de
+    distribuição durante o trânsito)."""
+    if atual in STATUS_FINAIS:
+        raise ErroAPI(
+            400, "STATUS_FINAL",
+            f"A encomenda está {atual.value} e não pode mais ter o status alterado.",
+        )
+    permitidos = {atual, StatusEncomenda.CANCELADO, PROXIMO_STATUS[atual]}
+    if novo not in permitidos:
+        opcoes = ", ".join(sorted(s.value for s in permitidos))
+        raise ErroAPI(
+            400, "TRANSICAO_INVALIDA",
             f"Não é possível passar de {atual.value} para {novo.value}. "
-            f"Próximos status permitidos: {permitidos}."
+            f"Status aceitos agora: {opcoes}.",
         )

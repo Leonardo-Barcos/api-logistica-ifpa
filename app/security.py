@@ -2,12 +2,14 @@
 
 Cada chave pertence a um cliente (embarcador). A dependência devolve o
 identificador desse cliente, que as rotas usam para filtrar os dados: é isso
-que impede um cliente autenticado de ler remessas de outro (BOLA).
+que impede um cliente autenticado de ler ou alterar encomendas de outro (BOLA).
 """
 import hmac
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader
+
+from .erros import ErroAPI
 
 esquema_api_key = APIKeyHeader(
     name="X-API-Key",
@@ -15,20 +17,14 @@ esquema_api_key = APIKeyHeader(
     description="Chave de acesso do cliente, enviada em toda requisição protegida.",
 )
 
-
-def _nao_autorizado(detalhe: str) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=detalhe,
-        headers={"WWW-Authenticate": 'ApiKey header="X-API-Key"'},
-    )
+CABECALHO_401 = {"WWW-Authenticate": 'ApiKey header="X-API-Key"'}
 
 
 def cliente_autenticado(
     request: Request, chave: str | None = Depends(esquema_api_key)
 ) -> str:
     if not chave:
-        raise _nao_autorizado("Cabeçalho 'X-API-Key' ausente.")
+        raise ErroAPI(401, "NAO_AUTORIZADO", "Cabeçalho 'X-API-Key' ausente.", CABECALHO_401)
 
     # compare_digest leva o mesmo tempo para qualquer entrada, o que evita
     # descobrir a chave caractere por caractere medindo o tempo de resposta.
@@ -37,4 +33,4 @@ def cliente_autenticado(
         if hmac.compare_digest(recebida, chave_valida.encode()):
             return cliente
 
-    raise _nao_autorizado("Chave de API inválida.")
+    raise ErroAPI(401, "NAO_AUTORIZADO", "Chave de API inválida.", CABECALHO_401)

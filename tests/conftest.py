@@ -22,18 +22,14 @@ def client(tmp_path):
         origens_cors=["*"],
         caminho_banco=str(tmp_path / "teste.db"),
     )
-    return TestClient(create_app(settings))
+    return TestClient(create_app(settings), raise_server_exceptions=False)
 
 
 @pytest.fixture
-def remessa_valida():
+def encomenda_valida():
     return {
-        "destinatario": "Maria Souza",
-        "descricao": "Peças de reposição",
-        "origem": {"cidade": "Ananindeua", "uf": "PA"},
-        "destino": {"cidade": "Manaus", "uf": "AM"},
-        "peso_kg": 12.3,
-        "volumes": 2,
-        "valor_declarado": 850.0,
-        "modalidade": "PADRAO",
+        "destinatario_nome": "Maria Souza",
+        "cep_destino": "67030-000",
+        "peso_kg": 2.5,
+        "modalidade": "CONVENCIONAL",
     }
