@@ -1,0 +1,42 @@
+# Ambientes virtuais e caches do Python
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Testes e dependências de desenvolvimento não vão para produção
+tests/
+requirements-dev.txt
+
+# Banco local e logs
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Segredos locais
+.env
+.env.*
+!.env.example
+
+# Controle de versão, IDEs e arquivos do próprio Docker
+.git/
+.github/
+.gitignore
+.dockerignore
+Dockerfile
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Documentação
+README.md
+docs/
