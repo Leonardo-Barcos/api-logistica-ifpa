@@ -1,0 +1,42 @@
+name: testes
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build da imagem
+        run: docker build -t api-logistica-ifpa:ci .
+      - name: Tamanho da imagem
+        run: |
+          docker images api-logistica-ifpa:ci --format "Imagem final: {{.Size}}"
+      - name: Sobe o container e testa o healthcheck
+        run: |
+          docker run -d --name api -p 5000:5000 \
+            -e API_KEYS="ci:chave-de-integracao-continua-123456" api-logistica-ifpa:ci
+          for i in $(seq 1 20); do
+            if curl -fs http://localhost:5000/api/v1/health; then
+              echo
+              docker stats api --no-stream
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs api
+          exit 1
