@@ -1,7 +1,0 @@
-{
-  "origem": { "cidade": "Ananindeua", "uf": "PA" },
-  "destino": { "cidade": "São Paulo", "uf": "SP" },
-  "peso_kg": 2.2,
-  "valor_declarado": 1000,
-  "modalidade": "EXPRESSA"
-}
